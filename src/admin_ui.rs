@@ -546,7 +546,7 @@ pub fn page_definition(page: &str) -> Option<AdminUiPage> {
     get,
     path = "/v1/admin/overview",
     responses(
-        (status = 200, description = "Node posture counters", body = serde_json::Value),
+        (status = 200, description = "Node posture counters", body = Vec<serde_json::Value>),
         (status = 403, description = "Caller lacks a chain8:node read scope")
     ),
     security(("chain8:node:supply:read" = [])),
@@ -612,7 +612,7 @@ pub async fn admin_overview(
     get,
     path = "/v1/admin/assets",
     responses(
-        (status = 200, description = "Asset registry rows", body = serde_json::Value),
+        (status = 200, description = "Asset registry rows", body = Vec<serde_json::Value>),
         (status = 403, description = "Caller lacks a chain8:node read scope")
     ),
     security(("chain8:node:blocks:read" = [])),
@@ -667,7 +667,7 @@ pub async fn admin_assets(
     get,
     path = "/v1/admin/accounts",
     responses(
-        (status = 200, description = "Account rows", body = serde_json::Value),
+        (status = 200, description = "Account rows", body = Vec<serde_json::Value>),
         (status = 403, description = "Caller lacks a chain8:node read scope")
     ),
     security(("chain8:node:accounts:read" = [])),
@@ -721,7 +721,7 @@ pub async fn admin_accounts(
     get,
     path = "/v1/admin/blocks",
     responses(
-        (status = 200, description = "Block rows", body = serde_json::Value),
+        (status = 200, description = "Block rows", body = Vec<serde_json::Value>),
         (status = 403, description = "Caller lacks a chain8:node read scope")
     ),
     security(("chain8:node:blocks:read" = [])),
@@ -778,7 +778,7 @@ pub async fn admin_blocks(
     get,
     path = "/v1/admin/operations",
     responses(
-        (status = 200, description = "Operation rows", body = serde_json::Value),
+        (status = 200, description = "Operation rows", body = Vec<serde_json::Value>),
         (status = 403, description = "Caller lacks a chain8:node read scope")
     ),
     security(("chain8:node:operations:read" = [])),
@@ -838,7 +838,7 @@ pub async fn admin_operations(
     get,
     path = "/v1/admin/validators",
     responses(
-        (status = 200, description = "Validator rows", body = serde_json::Value),
+        (status = 200, description = "Validator rows", body = Vec<serde_json::Value>),
         (status = 403, description = "Caller lacks a chain8:node read scope")
     ),
     security(("chain8:node:blocks:read" = [])),
@@ -893,7 +893,7 @@ pub async fn admin_validators(
     get,
     path = "/v1/admin/votes",
     responses(
-        (status = 200, description = "Vote rows", body = serde_json::Value),
+        (status = 200, description = "Vote rows", body = Vec<serde_json::Value>),
         (status = 403, description = "Caller lacks a chain8:node read scope")
     ),
     security(("chain8:node:blocks:read" = [])),
@@ -953,7 +953,7 @@ pub async fn admin_votes(
     get,
     path = "/v1/admin/day-closes",
     responses(
-        (status = 200, description = "Day close rows", body = serde_json::Value),
+        (status = 200, description = "Day close rows", body = Vec<serde_json::Value>),
         (status = 403, description = "Caller lacks a chain8:node read scope")
     ),
     security(("chain8:node:blocks:read" = [])),

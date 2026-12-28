@@ -27,4 +27,4 @@ The chain of record for any registered stablecoin: ordered blocks, deterministic
 
 ## Full documentation
 
-See [architecture](README.md), [detailed design](DESIGN.md), [business requirements](BUSINESS.md) and the [security model](SECURITY.md). The per-mechanism rules are in [settlement integrity](https://github.com/Chain8-dev/chain8/blob/main/design/settlement-integrity.md) and [chain technical design](https://github.com/Chain8-dev/chain8/blob/main/design/chain8-technical-design.md).
+See [architecture](https://github.com/Chain8-dev/chain8-node/blob/main/README.md), [detailed design](DESIGN.md), [business requirements](BUSINESS.md) and the [security model](SECURITY.md). The per-mechanism rules are in [settlement integrity](https://github.com/Chain8-dev/chain8/blob/main/design/settlement-integrity.md) and [chain technical design](https://github.com/Chain8-dev/chain8/blob/main/design/chain8-technical-design.md).
