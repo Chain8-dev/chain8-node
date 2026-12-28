@@ -1,0 +1,14 @@
+{
+  "assets": [
+    {
+      "asset_id": 1,
+      "code": "CAD8",
+      "currency": "CAD",
+      "par": 1,
+      "fee_cap_bps": 100,
+      "issuer_authority": 1,
+      "reserve_authority": 2,
+      "rule_version": 1
+    }
+  ]
+}

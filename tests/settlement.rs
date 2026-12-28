@@ -1,0 +1,482 @@
+// SPDX-FileCopyrightText: Copyright Logically Magic Inc. <hello@logicallymagic.com>
+// SPDX-FileCopyrightText: Copyright Hamid Jahanzad <Hamid@Jahanzad.com>
+// SPDX-FileCopyrightText: Copyright Contributors to the Chain8:Node
+// SPDX-License-Identifier: Apache-2.0
+
+use chain8_node::{Action, Command, Error, Rules, Signed, State};
+use ml_dsa::{Generate, Keypair, MlDsa65, Signer, SigningKey};
+use std::collections::BTreeMap;
+
+struct Keys(BTreeMap<u64, SigningKey<MlDsa65>>);
+
+impl Keys {
+    fn setup() -> (Self, State) {
+        let keys = Self((1..=5).map(|id| (id, SigningKey::generate())).collect());
+        let public = keys
+            .0
+            .iter()
+            .map(|(id, key)| (*id, key.verifying_key().clone()))
+            .collect();
+        let rules = [10, 20]
+            .into_iter()
+            .map(|asset| {
+                (
+                    asset,
+                    Rules {
+                        issuer: 1,
+                        reserve: 2,
+                        par: asset / 10,
+                        cap_bps: 100,
+                        version: 1,
+                    },
+                )
+            })
+            .collect();
+        let mut state = State::genesis(1, 2, public, rules).unwrap();
+        for (index, asset) in [(0, 10), (1, 20)] {
+            let mut block = vec![keys.sign(asset, 2, index + 1, snapshot(1, 100, vec![]))];
+            for holder in [3, 4] {
+                block.push(keys.sign(
+                    asset,
+                    1,
+                    index * 2 + holder - 2,
+                    Action::Admit {
+                        holder,
+                        entity: holder,
+                        residency: 1,
+                        evidence: holder,
+                    },
+                ));
+            }
+            state.execute(&block).unwrap();
+        }
+        (keys, state)
+    }
+
+    fn sign(&self, asset: u64, actor: u64, sequence: u64, action: Action) -> Signed {
+        let command = Command {
+            chain: 1,
+            environment: 2,
+            asset,
+            rules: 1,
+            actor,
+            sequence,
+            expiry: 100,
+            action,
+        };
+        let bytes = command.bytes().unwrap();
+        Signed {
+            signature: self.0[&actor].sign(&bytes),
+            receipt: matches!(command.action, Action::Redeem { .. })
+                .then(|| self.0[&1].sign(&bytes)),
+            command,
+        }
+    }
+}
+
+fn snapshot(version: u64, value: u64, reconciled: Vec<(u64, u64)>) -> Action {
+    Action::Snapshot {
+        version,
+        through: 10,
+        value,
+        evidence: version,
+        reconciled,
+    }
+}
+
+fn mint(units: u64, posting: u64) -> Action {
+    Action::Mint {
+        holder: 3,
+        units,
+        ledger: 1,
+        posting,
+        snapshot: 1,
+    }
+}
+
+fn redeem(units: u64, fee: u64) -> Action {
+    Action::Redeem {
+        claim: 8,
+        units,
+        fee,
+        payout: 7,
+        deadline: 1234,
+    }
+}
+
+fn reject(state: &mut State, block: &[Signed], error: Error) {
+    let before = state.root().unwrap();
+    assert_eq!(state.execute(block), Err(error));
+    assert_eq!(state.root().unwrap(), before);
+}
+
+#[test]
+fn account_decisions_preserve_debts_and_identity() {
+    let (keys, mut state) = Keys::setup();
+    reject(
+        &mut state,
+        &[keys.sign(
+            10,
+            1,
+            5,
+            Action::Deny {
+                holder: 3,
+                reason: 1,
+            },
+        )],
+        Error::Account,
+    );
+    state
+        .execute(&[keys.sign(
+            10,
+            1,
+            5,
+            Action::Deny {
+                holder: 5,
+                reason: 1,
+            },
+        )])
+        .unwrap();
+    reject(
+        &mut state,
+        &[keys.sign(
+            10,
+            1,
+            6,
+            Action::Admit {
+                holder: 5,
+                entity: 5,
+                residency: 1,
+                evidence: 5,
+            },
+        )],
+        Error::Account,
+    );
+    state
+        .execute(&[
+            keys.sign(10, 1, 6, mint(20, 1)),
+            keys.sign(10, 3, 1, redeem(20, 0)),
+        ])
+        .unwrap();
+    reject(
+        &mut state,
+        &[keys.sign(20, 1, 7, Action::Close { holder: 3 })],
+        Error::Account,
+    );
+    state
+        .execute(&[
+            keys.sign(10, 2, 3, snapshot(2, 80, vec![(8, 9)])),
+            keys.sign(10, 1, 7, Action::Close { holder: 3 }),
+        ])
+        .unwrap();
+    assert_eq!(state.balance(10, 3), None);
+    reject(
+        &mut state,
+        &[keys.sign(
+            10,
+            1,
+            8,
+            Action::Freeze {
+                holder: 3,
+                frozen: false,
+                reason: 1,
+            },
+        )],
+        Error::Invalid,
+    );
+}
+
+#[test]
+fn day_close_expires_mint_permission_until_matching_valuation() {
+    let (keys, mut state) = Keys::setup();
+    state
+        .execute(&[
+            keys.sign(10, 1, 5, mint(20, 1)),
+            keys.sign(
+                10,
+                2,
+                3,
+                Action::DayClose {
+                    day: 7,
+                    cutoff: 100,
+                },
+            ),
+        ])
+        .unwrap();
+    let pin = state.close_at(10, 7).unwrap();
+    assert_eq!((pin.height, pin.supply), (3, 20));
+    assert!(state.close_at(20, 7).is_none());
+    reject(
+        &mut state,
+        &[keys.sign(10, 1, 6, mint(1, 2))],
+        Error::Backing,
+    );
+    reject(
+        &mut state,
+        &[keys.sign(10, 2, 4, snapshot(2, 100, vec![]))],
+        Error::Backing,
+    );
+    reject(
+        &mut state,
+        &[keys.sign(
+            10,
+            2,
+            4,
+            Action::DayClose {
+                day: 9,
+                cutoff: 200,
+            },
+        )],
+        Error::Invalid,
+    );
+    let valuation = |height| Action::Valuation {
+        day: 7,
+        cutoff: 100,
+        height,
+        version: 2,
+        through: 10,
+        value: 100,
+        evidence: 2,
+        reconciled: vec![],
+    };
+    reject(
+        &mut state,
+        &[keys.sign(10, 2, 4, valuation(4))],
+        Error::Backing,
+    );
+    state
+        .execute(&[
+            keys.sign(10, 2, 4, valuation(3)),
+            keys.sign(
+                10,
+                1,
+                6,
+                Action::Mint {
+                    holder: 3,
+                    units: 1,
+                    ledger: 1,
+                    posting: 2,
+                    snapshot: 2,
+                },
+            ),
+        ])
+        .unwrap();
+    assert_eq!(state.close_at(10, 7), Some(pin));
+    assert_eq!(state.exposure(10), Some((21, 0)));
+}
+
+#[test]
+fn sdk_transfer_fixture() {
+    let command = Command {
+        chain: 1,
+        environment: 2,
+        asset: 10,
+        rules: 1,
+        actor: 3,
+        sequence: 1,
+        expiry: 100,
+        action: Action::Transfer {
+            recipient: 4,
+            units: 40,
+        },
+    };
+    assert_eq!(
+        command.bytes().unwrap(),
+        b"\x13chain8:operation:v1\x01\x02\x0a\x01\x03\x01\x64\x05\x04\x28"
+    );
+}
+
+#[test]
+fn signed_domain_and_authority_are_mandatory() {
+    let (keys, mut state) = Keys::setup();
+    let mut signed = keys.sign(10, 1, 5, mint(100, 1));
+    signed.command.environment = 3;
+    reject(&mut state, std::slice::from_ref(&signed), Error::Invalid);
+    signed.command.environment = 2;
+    signed.command.asset = 20;
+    reject(
+        &mut state,
+        std::slice::from_ref(&signed),
+        Error::Unauthorized,
+    );
+    signed.command.asset = 10;
+    signed.command.action = mint(1, 1);
+    reject(&mut state, &[signed], Error::Unauthorized);
+    reject(
+        &mut state,
+        &[keys.sign(10, 3, 1, mint(1, 1))],
+        Error::Unauthorized,
+    );
+    let mut burn = keys.sign(10, 3, 1, redeem(1, 0));
+    burn.receipt = None;
+    reject(&mut state, &[burn], Error::Unauthorized);
+}
+
+#[test]
+fn mixed_asset_replay_and_funding_uniqueness() {
+    let (keys, mut state) = Keys::setup();
+    let mut replay = state.clone();
+    let block = [
+        keys.sign(10, 1, 5, mint(90, 1)),
+        keys.sign(20, 1, 6, mint(50, 2)),
+        keys.sign(
+            10,
+            3,
+            1,
+            Action::Transfer {
+                recipient: 4,
+                units: 40,
+            },
+        ),
+    ];
+    assert_eq!(
+        state.execute(&block).unwrap(),
+        replay.execute(&block).unwrap()
+    );
+    assert_eq!(
+        (
+            state.balance(10, 3),
+            state.balance(10, 4),
+            state.balance(20, 3)
+        ),
+        (Some(50), Some(40), Some(50))
+    );
+    reject(&mut state, &block, Error::Sequence);
+    reject(
+        &mut state,
+        &[keys.sign(10, 1, 7, mint(1, 2))],
+        Error::Duplicate,
+    );
+    reject(
+        &mut state,
+        &[
+            keys.sign(10, 1, 7, mint(6, 3)),
+            keys.sign(10, 1, 8, mint(6, 4)),
+        ],
+        Error::Backing,
+    );
+    state.execute(&[keys.sign(10, 1, 7, mint(6, 3))]).unwrap();
+    assert_eq!(state.exposure(10), Some((96, 0)));
+}
+
+#[test]
+fn freeze_and_insufficient_funds_are_atomic() {
+    let (keys, mut state) = Keys::setup();
+    state
+        .execute(&[
+            keys.sign(10, 1, 5, mint(100, 1)),
+            keys.sign(
+                10,
+                1,
+                6,
+                Action::Freeze {
+                    holder: 4,
+                    frozen: true,
+                    reason: 1,
+                },
+            ),
+        ])
+        .unwrap();
+    for (actor, recipient) in [(3, 4), (4, 3), (3, 9)] {
+        reject(
+            &mut state,
+            &[keys.sign(
+                10,
+                actor,
+                1,
+                Action::Transfer {
+                    recipient,
+                    units: 1,
+                },
+            )],
+            Error::Account,
+        );
+    }
+    reject(
+        &mut state,
+        &[keys.sign(10, 3, 1, redeem(101, 0))],
+        Error::Funds,
+    );
+}
+
+#[test]
+fn claim_does_not_release_backing_before_reconciliation() {
+    let (keys, mut state) = Keys::setup();
+    state
+        .execute(&[
+            keys.sign(10, 1, 5, mint(100, 1)),
+            keys.sign(10, 3, 1, redeem(20, 0)),
+        ])
+        .unwrap();
+    assert_eq!(state.exposure(10), Some((80, 20)));
+    reject(
+        &mut state,
+        &[keys.sign(10, 1, 6, mint(1, 2))],
+        Error::Backing,
+    );
+    state
+        .execute(&[keys.sign(10, 2, 3, snapshot(2, 80, vec![(8, 9)]))])
+        .unwrap();
+    assert_eq!(state.exposure(10), Some((80, 0)));
+    reject(
+        &mut state,
+        &[keys.sign(10, 2, 4, snapshot(3, 80, vec![(8, 9)]))],
+        Error::Duplicate,
+    );
+    reject(
+        &mut state,
+        &[keys.sign(
+            10,
+            1,
+            6,
+            Action::Mint {
+                holder: 3,
+                units: 1,
+                ledger: 1,
+                posting: 2,
+                snapshot: 2,
+            },
+        )],
+        Error::Backing,
+    );
+}
+
+#[test]
+fn fees_round_down_and_overflow_is_rejected() {
+    let (keys, mut state) = Keys::setup();
+    reject(
+        &mut state,
+        &[keys.sign(20, 1, 5, mint(u64::MAX, 1))],
+        Error::Overflow,
+    );
+    state.execute(&[keys.sign(10, 1, 5, mint(100, 1))]).unwrap();
+    for (units, maximum) in [(1, 0), (99, 0), (100, 1)] {
+        reject(
+            &mut state,
+            &[keys.sign(10, 3, 1, redeem(units, maximum + 1))],
+            Error::Fee,
+        );
+        state
+            .clone()
+            .execute(&[keys.sign(10, 3, 1, redeem(units, maximum))])
+            .unwrap();
+    }
+}
+
+#[test]
+fn stale_or_expired_backing_cannot_authorize_issuance() {
+    let (keys, mut state) = Keys::setup();
+    reject(
+        &mut state,
+        &[keys.sign(10, 2, 3, snapshot(1, 1000, vec![]))],
+        Error::Backing,
+    );
+    for _ in 3..=10 {
+        state.execute(&[]).unwrap();
+    }
+    reject(
+        &mut state,
+        &[keys.sign(10, 1, 5, mint(1, 1))],
+        Error::Backing,
+    );
+}

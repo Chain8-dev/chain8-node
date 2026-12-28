@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: Copyright Logically Magic Inc. <hello@logicallymagic.com>
+# SPDX-FileCopyrightText: Copyright Hamid Jahanzad <Hamid@Jahanzad.com>
+# SPDX-FileCopyrightText: Copyright Contributors to the Chain8:Node
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "chain8-node"
+license = "Apache-2.0"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+description = "Sentin8 Chain8:Node - settlement chain, deterministic state machine, finality"
+
+[[bin]]
+name = "chain8-node"
+path = "src/main.rs"
+
+[lib]
+name = "chain8_node"
+path = "src/lib.rs"
+
+[dependencies]
+sentin8 = { git = "https://github.com/Sentin8/sentin8-sdk", tag = "sdk-v1.0.10" }
+axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1", features = ["full", "macros", "rt-multi-thread"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.8", features = ["runtime-tokio", "tls-native-tls", "postgres", "uuid", "chrono", "json", "macros"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+utoipa = { version = "5", features = ["chrono", "uuid"] }
+anyhow = "1"
+tracing = "0.1"
+rust_decimal = { version = "1", features = ["serde-with-str"] }
+ml-dsa = { version = "0.1.3", default-features = false, features = ["alloc"] }
+postcard = { version = "1", default-features = false, features = ["alloc"] }
+sha2 = "0.10"
+
+[dev-dependencies]
+ml-dsa = { version = "0.1.3", features = ["getrandom", "zeroize"] }
+tower = { version = "0.5", features = ["util"] }

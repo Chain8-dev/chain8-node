@@ -1,0 +1,13 @@
+{
+  "vertical": "chain8",
+  "services": [
+    {
+      "service_type": "chain8:node",
+      "telemetry_property": {
+        "slug": "node",
+        "name": "Chain8:Node Telemetry"
+      },
+      "exposure": "internal"
+    }
+  ]
+}
