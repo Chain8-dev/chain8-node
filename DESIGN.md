@@ -201,8 +201,8 @@ FORCE RLS on `env_id`:
 
 | Table | Columns and constraints |
 |---|---|
-| `node.assets` | `asset_id` PK, `env_id`, `code`, `currency`, `par > 0`, `fee_cap_bps` below 10000, issuer and reserve authorities (key references resolved by Sentin8:Keys), `status` (`draft`/`active`/`suspended`/`retired`), `rule_version`; unique per env and asset or code. Provisioned through the operator surface - the deployment asset profile or the register form - never seeded in code |
-| `node.accounts` | `account_id` PK, `env_id`, `entity_id`, residency, evidence, `status` (`pending`/`active`/`frozen`/`denied`/`closed`), reason; unique per env and account or entity |
+| `node.assets` | Primary key `(env_id, asset_id)` - asset ids are tenant-scoped like every other Chain8 row, so a second environment can register the same id; `code`, `currency`, `par > 0`, `fee_cap_bps` below 10000, issuer and reserve authorities (key references resolved by Sentin8:Keys), `status` (`draft`/`active`/`suspended`/`retired`), `rule_version`; unique per env and asset or code. Provisioned through the operator surface - the deployment asset profile or the register form - never seeded in code |
+| `node.accounts` | Primary key `(env_id, account_id)` - account ids are tenant-scoped; `entity_id`, residency, evidence, `status` (`pending`/`active`/`frozen`/`denied`/`closed`), reason; unique per env and account or entity |
 | `node.balances` | Primary key `(env_id, asset_id, account_id)`, `units >= 0`, `updated_height` |
 | `node.blocks` | Primary key `(env_id, height)`, parent and block identity (32 bytes), `state_root` (32 bytes), epoch, round, certificate JSONB, commit time; unique per env and block identity |
 | `node.operations` | `env_id`, `operation_id`, `idempotency_key`, payload digest, kind, asset, actor, sequence, outcome (`pending`/`committed`/`rejected`), block height and error code; unique per env and idempotency key, and per env, kind, actor and sequence |

@@ -9,7 +9,7 @@
 CREATE SCHEMA IF NOT EXISTS node;
 
 CREATE TABLE IF NOT EXISTS node.assets (
-    asset_id        BIGINT PRIMARY KEY,
+    asset_id        BIGINT NOT NULL,
     env_id          UUID NOT NULL,
     code            TEXT NOT NULL,
     currency        CHAR(3) NOT NULL,
@@ -21,13 +21,13 @@ CREATE TABLE IF NOT EXISTS node.assets (
     rule_version    BIGINT NOT NULL DEFAULT 1,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (env_id, asset_id),
+    PRIMARY KEY (env_id, asset_id),
     UNIQUE (env_id, code)
 );
 CREATE INDEX IF NOT EXISTS idx_node_assets_env ON node.assets (env_id);
 
 CREATE TABLE IF NOT EXISTS node.accounts (
-    account_id      BIGINT PRIMARY KEY,
+    account_id      BIGINT NOT NULL,
     env_id          UUID NOT NULL,
     entity_id       BIGINT NOT NULL,
     residency       BIGINT NOT NULL,
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS node.accounts (
     reason          BIGINT,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (env_id, account_id),
+    PRIMARY KEY (env_id, account_id),
     UNIQUE (env_id, entity_id)
 );
 CREATE INDEX IF NOT EXISTS idx_node_accounts_env ON node.accounts (env_id);
