@@ -279,7 +279,7 @@ The enrolled service also serves the operator surface (SDUI,
 
 | Route | Gate and behavior |
 |---|---|
-| `GET /v1/admin/ui/{page}` | Any node read scope. Returns the SDUI page definition for `overview`, `assets`, `assets/new`, `accounts`, `blocks`, `operations`, `operations/new`, `validators`, `votes` or `day-closes`; an unknown page returns 404 |
+| `GET /v1/admin/ui/{*page}` | Any node read scope. Returns the SDUI page definition for `overview`, `assets`, `assets/new`, `accounts`, `blocks`, `operations`, `operations/new`, `validators`, `votes` or `day-closes`; an unknown page returns 404. The route is a wildcard so nested two-segment page routes resolve |
 | `GET /v1/admin/overview` | `chain8:node:supply:read`. Settlement posture counters: committed blocks, snapshots, operations (total, pending, rejected) and active validators |
 | `GET /v1/admin/assets` | `chain8:node:blocks:read`. Asset registry rows from `node.assets` |
 | `POST /v1/admin/assets` | `chain8:node:blocks:write`. Registers one asset row from the form: code, reference currency, par, fee cap, issuer and reserve authority references and rule version. A repeated asset id returns 409; a new asset starts in `draft` |

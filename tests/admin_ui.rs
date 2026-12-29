@@ -58,6 +58,24 @@ async fn every_page_data_endpoint_is_served() {
     }
 }
 
+/// The admin UI route is a wildcard, so a nested page route such as
+/// `assets/new` reaches the handler instead of 404ing at the router.
+///
+/// A single-segment `/v1/admin/ui/{page}` capture matches only `assets`; the
+/// nested form pages the sidebar and the page actions link to are two segments
+/// (`mints/new`, `valuations/new`, `filings/new`), so they answered 404 with no
+/// route-level error to explain it.
+#[test]
+fn the_admin_ui_route_covers_nested_page_routes() {
+    let router: axum::Router<chain8_node::handlers::AppState> =
+        chain8_node::server::routes(axum::Router::new());
+    let debug = format!("{router:#?}");
+    assert!(
+        debug.contains("/v1/admin/ui/{*page}"),
+        "the admin UI route must be a wildcard so nested page routes resolve\n{debug}"
+    );
+}
+
 /// The registered page routes, read from the service registration itself.
 fn registration_pages() -> Vec<String> {
     chain8_node::registration::admin_ui_pages()
