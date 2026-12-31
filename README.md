@@ -10,8 +10,9 @@ SPDX-License-Identifier: Apache-2.0
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 The chain of record: a permissioned, deterministic settlement state machine,
-ordered block certification and validator finality for registered stablecoin
-assets.
+ordered block certification and validator finality for registered assets.
+An asset's type is a rule row - backing basis, redemption basis, mint evidence,
+income class and denomination - and the stablecoin is one such type.
 
 ## 1. Summary
 
@@ -105,7 +106,7 @@ registration and recovery behavior.
   the register form (`POST /v1/admin/assets`), the deployment asset profile
   (`POST /v1/admin/assets/seed`) and the status transitions
   (`/v1/admin/assets/{id}/activate|suspend|retire`). A new stablecoin is a row,
-  not a release.
+  not a release; a new asset type is a rule-profile row.
 - `service-registration.json` and `--print-registration` - enrollment metadata
   for roles, scopes, policy sets, SQL, triggers, M2M grants and OpenAPI.
 

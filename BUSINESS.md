@@ -11,8 +11,10 @@ SPDX-License-Identifier: Apache-2.0
 
 ## 1. Business Purpose
 
-Chain8:Node is the chain of record for registered stablecoin settlement. It
-delivers:
+Chain8:Node is the chain of record for registered-asset settlement. Each
+asset carries the rule profile of its type - backing basis, redemption basis,
+mint evidence, income class and denomination - and the stablecoin is one type.
+It delivers:
 
 - **Deterministic settlement** - the same ordered signed instructions produce
   the same state root on every validator.
@@ -83,7 +85,7 @@ delivers:
 | Event | Fires when |
 |---|---|
 | `chain8:node:block:committed` | A block has a valid quorum certificate and state root |
-| `chain8:node:asset:registered` | A stablecoin asset enters the registry |
+| `chain8:node:asset:registered` | An asset enters the registry with its type rule |
 | `chain8:node:transfer:committed` | An asset transfer is finalized |
 | `chain8:node:mint:committed` | An issuance is finalized |
 | `chain8:node:redemption:burned` | A redemption burn is finalized and a gross claim exists |
