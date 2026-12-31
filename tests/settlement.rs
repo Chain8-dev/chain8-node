@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: Copyright Contributors to the Chain8:Node
 // SPDX-License-Identifier: Apache-2.0
 
+use chain8_node::asset_rule::{BackingBasis, MintEvidence, RedemptionBasis};
 use chain8_node::{Action, Command, Error, Rules, Signed, State};
 use ml_dsa::{Generate, Keypair, MlDsa65, Signer, SigningKey};
 use std::collections::BTreeMap;
@@ -28,6 +29,11 @@ impl Keys {
                         par: asset / 10,
                         cap_bps: 100,
                         version: 1,
+                        backing: BackingBasis::Par,
+                        redemption: RedemptionBasis::Par,
+                        evidence: MintEvidence::FiatPosting,
+                        income_allowed: false,
+                        decimals: 0,
                     },
                 )
             })
@@ -88,8 +94,8 @@ fn mint(units: u64, posting: u64) -> Action {
     Action::Mint {
         holder: 3,
         units,
-        ledger: 1,
-        posting,
+        source: 1,
+        reference: posting,
         snapshot: 1,
     }
 }
@@ -254,8 +260,8 @@ fn day_close_expires_mint_permission_until_matching_valuation() {
                 Action::Mint {
                     holder: 3,
                     units: 1,
-                    ledger: 1,
-                    posting: 2,
+                    source: 1,
+                    reference: 2,
                     snapshot: 2,
                 },
             ),
@@ -432,8 +438,8 @@ fn claim_does_not_release_backing_before_reconciliation() {
             Action::Mint {
                 holder: 3,
                 units: 1,
-                ledger: 1,
-                posting: 2,
+                source: 1,
+                reference: 2,
                 snapshot: 2,
             },
         )],
@@ -479,4 +485,114 @@ fn stale_or_expired_backing_cannot_authorize_issuance() {
         &[keys.sign(10, 1, 5, mint(1, 1))],
         Error::Backing,
     );
+}
+
+#[test]
+fn a_type_with_no_redemption_basis_refuses_a_redeem() {
+    // An asset whose rule declares `redemption = none` is transfer-only: a
+    // redeem is invalid at protocol validation, never a silent payout.
+    let keys = Keys::setup().0;
+    let public = keys
+        .0
+        .iter()
+        .map(|(id, key)| (*id, key.verifying_key().clone()))
+        .collect();
+    let rules = BTreeMap::from([(
+        10,
+        Rules {
+            issuer: 1,
+            reserve: 2,
+            par: 1,
+            cap_bps: 100,
+            version: 1,
+            backing: BackingBasis::Nav,
+            redemption: RedemptionBasis::None,
+            evidence: MintEvidence::InKindDeposit,
+            income_allowed: true,
+            decimals: 2,
+        },
+    )]);
+    let mut state = State::genesis(1, 2, public, rules).unwrap();
+    state
+        .execute(&[
+            keys.sign(10, 2, 1, snapshot(1, 100, vec![])),
+            keys.sign(
+                10,
+                1,
+                1,
+                Action::Admit {
+                    holder: 3,
+                    entity: 3,
+                    residency: 1,
+                    evidence: 3,
+                },
+            ),
+            keys.sign(10, 1, 2, mint(10, 1)),
+        ])
+        .unwrap();
+    assert_eq!(state.balance(10, 3), Some(10));
+    reject(
+        &mut state,
+        &[keys.sign(10, 3, 1, redeem(5, 0))],
+        Error::Invalid,
+    );
+    assert_eq!(state.balance(10, 3), Some(10));
+}
+
+#[test]
+fn a_redemption_basis_declared_by_the_rule_sets_the_gross() {
+    // The gross is `units * the pinned per-unit value` whatever the basis is:
+    // with a NAV of 3 minor units per unit, 10 units redeem for a gross of 30
+    // and the fee cap is measured against 30, not against a hardcoded par.
+    let keys = Keys::setup().0;
+    let public = keys
+        .0
+        .iter()
+        .map(|(id, key)| (*id, key.verifying_key().clone()))
+        .collect();
+    let rules = BTreeMap::from([(
+        10,
+        Rules {
+            issuer: 1,
+            reserve: 2,
+            par: 3,
+            cap_bps: 100,
+            version: 1,
+            backing: BackingBasis::Nav,
+            redemption: RedemptionBasis::Nav,
+            evidence: MintEvidence::Subscription,
+            income_allowed: true,
+            decimals: 6,
+        },
+    )]);
+    let mut state = State::genesis(1, 2, public, rules).unwrap();
+    state
+        .execute(&[
+            keys.sign(10, 2, 1, snapshot(1, 100, vec![])),
+            keys.sign(
+                10,
+                1,
+                1,
+                Action::Admit {
+                    holder: 3,
+                    entity: 3,
+                    residency: 1,
+                    evidence: 3,
+                },
+            ),
+            keys.sign(10, 1, 2, mint(10, 1)),
+        ])
+        .unwrap();
+    // Gross 30, cap 1% = 0 (floor): a fee of 1 is above the cap.
+    reject(
+        &mut state,
+        &[keys.sign(10, 3, 1, redeem(10, 1))],
+        Error::Fee,
+    );
+    // A fee at the cap is valid: gross 30 * 100 / 10000 = 0, so the exact
+    // boundary is zero and the claim's reserved exposure is the gross 30.
+    state
+        .execute(&[keys.sign(10, 3, 1, redeem(10, 0))])
+        .unwrap();
+    assert_eq!(state.exposure(10), Some((0, 30)));
 }

@@ -83,3 +83,59 @@ fn registration_pages() -> Vec<String> {
         .map(str::to_string)
         .collect()
 }
+
+/// Every select field on the asset registry form publishes a non-empty option
+/// list, and the type/basis options match the values the node's rule
+/// vocabulary accepts - a select that publishes nothing or a value the service
+/// then refuses is an operator who cannot register an asset.
+#[test]
+fn every_select_field_publishes_declared_options() {
+    for route in registration_pages() {
+        let def = chain8_node::admin_ui::page_definition(&route).expect("page resolves");
+        for widget in &def.widgets {
+            let json = serde_json::to_value(widget).expect("widget serializes");
+            let Some(fields) = json.get("fields").and_then(|v| v.as_array()) else {
+                continue;
+            };
+            for field in fields {
+                if field.get("field_type").and_then(|v| v.as_str()) != Some("select") {
+                    continue;
+                }
+                let key = field.get("key").and_then(|v| v.as_str()).unwrap_or("");
+                let options = field
+                    .get("options")
+                    .and_then(|v| v.as_array())
+                    .unwrap_or_else(|| {
+                        panic!("page '{route}' select '{key}' publishes no options")
+                    });
+                assert!(
+                    !options.is_empty(),
+                    "page '{route}' select '{key}' is empty"
+                );
+                for option in options {
+                    let value = option.get("value").and_then(|v| v.as_str()).unwrap_or("");
+                    let label = option.get("label").and_then(|v| v.as_str()).unwrap_or("");
+                    assert!(
+                        !value.is_empty() && !label.is_empty(),
+                        "page '{route}' select '{key}' has an option without value or label"
+                    );
+                    match key {
+                        "backing_basis" => assert!(
+                            chain8_node::asset_rule::BackingBasis::parse(value).is_some(),
+                            "page '{route}' select '{key}' offers undeclared basis '{value}'"
+                        ),
+                        "redemption_basis" => assert!(
+                            chain8_node::asset_rule::RedemptionBasis::parse(value).is_some(),
+                            "page '{route}' select '{key}' offers undeclared basis '{value}'"
+                        ),
+                        "mint_evidence" => assert!(
+                            chain8_node::asset_rule::MintEvidence::parse(value).is_some(),
+                            "page '{route}' select '{key}' offers undeclared evidence '{value}'"
+                        ),
+                        _ => (),
+                    }
+                }
+            }
+        }
+    }
+}

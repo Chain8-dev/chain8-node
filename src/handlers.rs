@@ -672,12 +672,23 @@ pub struct AssetRuleInput {
     pub issuer: i64,
     /// Reserve authority key identifier.
     pub reserve: i64,
-    /// Par value in fiat minor units.
+    /// Per-unit value on the asset's backing basis (par for a stablecoin).
     pub par: i64,
     /// Redemption fee cap in basis points.
     pub cap_bps: u16,
     /// Rule version.
     pub version: i64,
+    /// Backing basis: `par`, `nav` or `quantity`.
+    pub backing: String,
+    /// Redemption basis: `par`, `nav`, `in_kind` or `none`.
+    pub redemption: String,
+    /// Mint evidence: `fiat_posting`, `subscription`, `custody_attestation`
+    /// or `in_kind_deposit`.
+    pub evidence: String,
+    /// Whether the asset's type declares an income class.
+    pub income_allowed: bool,
+    /// Unit denomination (0..18).
+    pub decimals: u8,
 }
 
 /// Public key input for genesis.
@@ -741,6 +752,27 @@ pub async fn initialize_genesis(
     }
     let mut rules = std::collections::BTreeMap::new();
     for input in &body.rules {
+        let backing =
+            chain8_node::asset_rule::BackingBasis::parse(&input.backing).ok_or_else(|| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    "rule backing must be par, nav or quantity".to_string(),
+                )
+            })?;
+        let redemption = chain8_node::asset_rule::RedemptionBasis::parse(&input.redemption)
+            .ok_or_else(|| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    "rule redemption must be par, nav, in_kind or none".to_string(),
+                )
+            })?;
+        let evidence = chain8_node::asset_rule::MintEvidence::parse(&input.evidence)
+            .ok_or_else(|| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    "rule evidence must be fiat_posting, subscription, custody_attestation or in_kind_deposit".to_string(),
+                )
+            })?;
         rules.insert(
             input.asset_id as u64,
             chain8_node::Rules {
@@ -749,6 +781,11 @@ pub async fn initialize_genesis(
                 par: input.par as u64,
                 cap_bps: input.cap_bps,
                 version: input.version as u64,
+                backing,
+                redemption,
+                evidence,
+                income_allowed: input.income_allowed,
+                decimals: input.decimals,
             },
         );
     }

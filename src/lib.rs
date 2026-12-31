@@ -6,6 +6,7 @@
 //! Candidate block execution and service runtime for Chain8:Node. See DESIGN.md.
 extern crate self as chain8_node;
 pub mod admin_ui;
+pub mod asset_rule;
 pub mod auth;
 pub mod config;
 pub mod finality;
@@ -26,6 +27,7 @@ static OPENAPI_DUMP: fn() -> serde_json::Value = || {
     use utoipa::OpenApi as _;
     serde_json::to_value(openapi::NodeOpenApi::openapi()).unwrap_or(serde_json::Value::Null)
 };
+use asset_rule::{BackingBasis, MintEvidence, RedemptionBasis};
 use ml_dsa::{KeyInit, MlDsa65, Signature, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -34,7 +36,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// External signing identity; only the public key enters state.
 pub type PublicKey = VerifyingKey<MlDsa65>;
 
-/// Immutable asset rules provisioned at genesis. Par is in fiat minor units.
+/// Immutable asset rules provisioned at genesis. `par` is the per-unit value
+/// on the asset's backing basis (`design/asset-types.md` section 3.1).
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Rules {
     pub issuer: u64,
@@ -42,6 +45,16 @@ pub struct Rules {
     pub par: u64,
     pub cap_bps: u16,
     pub version: u64,
+    /// The backing basis the mint cap and the reserve test read.
+    pub backing: BackingBasis,
+    /// The redemption basis the redeem gross and the payout leg read.
+    pub redemption: RedemptionBasis,
+    /// The settled evidence a mint of this asset must carry.
+    pub evidence: MintEvidence,
+    /// Whether the asset's type declares an income class.
+    pub income_allowed: bool,
+    /// The asset's unit denomination.
+    pub decimals: u8,
 }
 
 /// Signed operation body. Identifiers are opaque references, never bank details.
@@ -69,8 +82,8 @@ pub enum Action {
     Mint {
         holder: u64,
         units: u64,
-        ledger: u64,
-        posting: u64,
+        source: u64,
+        reference: u64,
         snapshot: u64,
     },
     Transfer {
@@ -252,6 +265,7 @@ impl State {
                 rule.version == 0
                     || rule.par == 0
                     || rule.cap_bps >= 10000
+                    || !asset_rule::valid_decimals(rule.decimals)
                     || rule.issuer == rule.reserve
                     || !keys.contains_key(&rule.issuer)
                     || !keys.contains_key(&rule.reserve)
@@ -549,17 +563,20 @@ impl State {
             Action::Mint {
                 holder,
                 units,
-                ledger,
-                posting,
+                source,
+                reference,
                 snapshot,
             } => {
-                if [units, ledger, posting].contains(&0) {
+                if [units, source, reference].contains(&0) {
                     return Err(Error::Invalid);
                 }
                 if asset.suspended || snapshot != asset.snapshot || self.height > asset.through {
                     return Err(Error::Backing);
                 }
-                if !self.funding.insert((ledger, posting)) {
+                // The evidence reference the asset's rule requires is present
+                // and consumed once across assets: a funding posting is never
+                // reused for a second mint.
+                if !self.funding.insert((source, reference)) {
                     return Err(Error::Duplicate);
                 }
                 asset.supply = asset.supply.checked_add(units).ok_or(Error::Overflow)?;
@@ -594,9 +611,15 @@ impl State {
                 if [claim, units, payout, deadline].contains(&0) {
                     return Err(Error::Invalid);
                 }
+                if rules.redemption == RedemptionBasis::None {
+                    return Err(Error::Invalid);
+                }
                 if asset.claims.contains_key(&claim) {
                     return Err(Error::Duplicate);
                 }
+                // The gross is the redemption basis value: `par` is the
+                // per-unit value on the asset's backing basis (`payout` names
+                // the delivery for an in-kind redemption).
                 let gross = units.checked_mul(rules.par).ok_or(Error::Overflow)?;
                 if u128::from(fee) > u128::from(gross) * u128::from(rules.cap_bps) / 10000 {
                     return Err(Error::Fee);

@@ -1,4 +1,54 @@
 {
+  "asset_types": [
+    {
+      "asset_type": "stablecoin",
+      "backing_basis": "par",
+      "redemption_basis": "par",
+      "mint_evidence": "fiat_posting",
+      "income_allowed": false,
+      "decimals": 0
+    },
+    {
+      "asset_type": "tokenised_fund",
+      "backing_basis": "nav",
+      "redemption_basis": "nav",
+      "mint_evidence": "subscription",
+      "income_allowed": true,
+      "decimals": 6
+    },
+    {
+      "asset_type": "tokenised_bond",
+      "backing_basis": "nav",
+      "redemption_basis": "par",
+      "mint_evidence": "subscription",
+      "income_allowed": true,
+      "decimals": 2
+    },
+    {
+      "asset_type": "tokenised_equity",
+      "backing_basis": "nav",
+      "redemption_basis": "nav",
+      "mint_evidence": "subscription",
+      "income_allowed": true,
+      "decimals": 0
+    },
+    {
+      "asset_type": "commodity",
+      "backing_basis": "quantity",
+      "redemption_basis": "in_kind",
+      "mint_evidence": "custody_attestation",
+      "income_allowed": false,
+      "decimals": 6
+    },
+    {
+      "asset_type": "tokenised_receivable",
+      "backing_basis": "nav",
+      "redemption_basis": "nav",
+      "mint_evidence": "in_kind_deposit",
+      "income_allowed": true,
+      "decimals": 2
+    }
+  ],
   "assets": [
     {
       "asset_id": 1,
@@ -8,7 +58,13 @@
       "fee_cap_bps": 100,
       "issuer_authority": 1,
       "reserve_authority": 2,
-      "rule_version": 1
+      "rule_version": 1,
+      "asset_type": "stablecoin",
+      "backing_basis": "par",
+      "redemption_basis": "par",
+      "mint_evidence": "fiat_posting",
+      "income_allowed": false,
+      "decimals": 0
     }
   ]
 }

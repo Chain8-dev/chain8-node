@@ -381,6 +381,11 @@ mod tests {
                     par: 1,
                     cap_bps: 100,
                     version: 1,
+                    backing: crate::asset_rule::BackingBasis::Par,
+                    redemption: crate::asset_rule::RedemptionBasis::Par,
+                    evidence: crate::asset_rule::MintEvidence::FiatPosting,
+                    income_allowed: false,
+                    decimals: 0,
                 },
             )]),
         )
@@ -507,6 +512,11 @@ mod tests {
                     par: 1,
                     cap_bps: 100,
                     version: 1,
+                    backing: crate::asset_rule::BackingBasis::Par,
+                    redemption: crate::asset_rule::RedemptionBasis::Par,
+                    evidence: crate::asset_rule::MintEvidence::FiatPosting,
+                    income_allowed: false,
+                    decimals: 0,
                 },
             )]),
         )

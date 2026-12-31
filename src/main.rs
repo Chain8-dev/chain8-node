@@ -8,6 +8,8 @@
 #[allow(dead_code)]
 mod admin_ui;
 #[allow(dead_code)]
+mod asset_rule;
+#[allow(dead_code)]
 mod auth;
 #[allow(dead_code)]
 mod config;

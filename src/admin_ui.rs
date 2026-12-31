@@ -168,6 +168,39 @@ fn form_field(
     }
 }
 
+/// A select field whose option list is published and whose first option is the
+/// default, so the form submits a valid value without the operator touching it.
+fn select_field(
+    key: &str,
+    label: &str,
+    options: &[(&str, &str)],
+    help_text: Option<&str>,
+) -> WidgetFormField {
+    WidgetFormField {
+        key: key.into(),
+        label: label.into(),
+        field_type: FormFieldType::Select,
+        required: true,
+        placeholder: None,
+        default_value: options
+            .first()
+            .map(|(value, _)| serde_json::Value::String((*value).into())),
+        options: Some(
+            options
+                .iter()
+                .map(|(value, label)| sentin8::sdui::widget::FormFieldOption {
+                    value: (*value).into(),
+                    label: (*label).into(),
+                })
+                .collect(),
+        ),
+        validation: None,
+        width: None,
+        help_text: help_text.map(Into::into),
+        visible_if: None,
+    }
+}
+
 fn link(label: &str, route: &str) -> AdminUiAction {
     AdminUiAction {
         label: label.into(),
@@ -238,18 +271,23 @@ pub fn page_definition(page: &str) -> Option<AdminUiPage> {
                 .action(link("Register asset", "assets/new"))
                 .widget(card(
                     "Registered assets",
-                    "An asset is a registry row: code, reference currency, par value, fee cap, \
-                 issuer and reserve authority, and status. The protocol names an asset by \
-                 id and never branches on a hardcoded code. A newly registered asset starts \
-                 in draft; an operator activates it once the rule version, custody agreement \
-                 and payout rail are approved.",
+                    "An asset is a registry row: code, reference currency, type, per-unit value \
+                 on its backing basis, fee cap, issuer and reserve authority, and status. The \
+                 asset type names the backing basis, redemption basis, mint evidence and income \
+                 class the mechanism reads from data. The protocol names an asset by id and \
+                 never branches on a hardcoded code or type. A newly registered asset starts in \
+                 draft; an operator activates it once the rule version, custody agreement and \
+                 payout rail are approved.",
                 ))
                 .widget(table_with_actions(
                     vec![
                         col("asset_id", "Asset", true),
                         col("code", "Code", true),
+                        col("asset_type", "Type", true),
                         col("currency", "Currency", true),
                         col("par", "Par", true),
+                        col("backing_basis", "Backing", true),
+                        col("decimals", "Decimals", true),
                         col("fee_cap_bps", "Fee cap (bps)", true),
                         col("status", "Status", true),
                         col("rule_version", "Rule version", true),
@@ -275,10 +313,12 @@ pub fn page_definition(page: &str) -> Option<AdminUiPage> {
             AdminPage::new("Register Asset")
                 .widget(card(
                     "Asset registry row",
-                    "Register one stablecoin as an asset row. The issuer and reserve authority \
+                    "Register one asset as an asset row. The issuer and reserve authority \
                  are key identifiers resolved by Sentin8:Keys at signing time; no key material \
-                 is stored here. Reserve classes and the regulatory profile are separate \
-                 configuration rows for the same asset id.",
+                 is stored here. The asset type is the rule-profile row the mechanism reads: \
+                 backing basis, redemption basis, mint evidence and income class. Reserve \
+                 classes and the regulatory profile are separate configuration rows for the \
+                 same asset id.",
                 ))
                 .widget(SduiWidget::Form(WidgetForm {
                     fields: vec![
@@ -303,17 +343,71 @@ pub fn page_definition(page: &str) -> Option<AdminUiPage> {
                             "Reference currency",
                             FormFieldType::Text,
                             true,
-                            Some("three-letter code"),
-                            None,
+                            Some("uppercase reference code"),
+                            Some("The reference currency code, uppercase letters, at least three."),
+                        ),
+                        select_field(
+                            "asset_type",
+                            "Asset type",
+                            &[
+                                ("stablecoin", "Stablecoin"),
+                                ("tokenised_fund", "Tokenised fund"),
+                                ("tokenised_bond", "Tokenised bond"),
+                                ("tokenised_equity", "Tokenised equity"),
+                                ("commodity", "Commodity"),
+                                ("tokenised_receivable", "Tokenised receivable"),
+                            ],
+                            Some("The rule-profile row the mechanism reads; a new type is a row."),
+                        ),
+                        select_field(
+                            "backing_basis",
+                            "Backing basis",
+                            &[("par", "Par"), ("nav", "Net asset value"), ("quantity", "Quantity")],
+                            Some("What one asset unit is backed by; the reserve test reads it."),
+                        ),
+                        select_field(
+                            "redemption_basis",
+                            "Redemption basis",
+                            &[
+                                ("par", "Par"),
+                                ("nav", "Net asset value"),
+                                ("in_kind", "In kind"),
+                                ("none", "None"),
+                            ],
+                            Some("What the redemption gross is denominated in."),
+                        ),
+                        select_field(
+                            "mint_evidence",
+                            "Mint evidence",
+                            &[
+                                ("fiat_posting", "Fiat posting"),
+                                ("subscription", "Subscription"),
+                                ("custody_attestation", "Custody attestation"),
+                                ("in_kind_deposit", "In-kind deposit"),
+                            ],
+                            Some("The settled evidence a mint of this asset must carry."),
                         ),
                         form_field(
                             "par",
                             "Par value",
                             FormFieldType::Number,
                             true,
-                            Some("fiat minor units per asset unit"),
-                            Some("One asset unit redeems for this many reference-currency minor units."),
+                            Some("per-unit value on the backing basis"),
+                            Some("One asset unit is backed by this per-unit value on the backing basis."),
                         ),
+                        WidgetFormField {
+                            key: "decimals".into(),
+                            label: "Decimals".into(),
+                            field_type: FormFieldType::Number,
+                            required: true,
+                            placeholder: Some("0 to 18".into()),
+                            default_value: Some(serde_json::Value::from(0)),
+                            options: None,
+                            validation: None,
+                            width: None,
+                            help_text: Some("The asset's unit denomination.".into()),
+                            visible_if: None,
+                        },
                         form_field(
                             "fee_cap_bps",
                             "Fee cap (bps)",
@@ -346,6 +440,22 @@ pub fn page_definition(page: &str) -> Option<AdminUiPage> {
                             Some("1"),
                             None,
                         ),
+                        WidgetFormField {
+                            key: "income_allowed".into(),
+                            label: "Income distribution".into(),
+                            field_type: FormFieldType::Toggle,
+                            required: false,
+                            placeholder: None,
+                            default_value: Some(serde_json::Value::Bool(false)),
+                            options: None,
+                            validation: None,
+                            width: None,
+                            help_text: Some(
+                                "Only on an asset type whose rule profile declares the income class."
+                                    .into(),
+                            ),
+                            visible_if: None,
+                        },
                     ],
                     submit_endpoint: "/v1/admin/assets".into(),
                     submit_label: "Register asset".into(),
@@ -636,7 +746,9 @@ pub async fn admin_assets(
         .await
         .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "database error".into()))?;
     let rows = sqlx::query(
-        "SELECT asset_id, code, currency, par, fee_cap_bps, status, rule_version \
+        "SELECT asset_id, code, currency, par, fee_cap_bps, status, rule_version, \
+                asset_type, backing_basis, redemption_basis, mint_evidence, \
+                income_allowed, decimals \
          FROM node.assets WHERE env_id = $1 ORDER BY asset_id LIMIT 200",
     )
     .bind(env_id)
@@ -659,6 +771,12 @@ pub async fn admin_assets(
                 "fee_cap_bps": row.get::<i32, _>("fee_cap_bps"),
                 "status": row.get::<String, _>("status"),
                 "rule_version": row.get::<i64, _>("rule_version"),
+                "asset_type": row.get::<String, _>("asset_type"),
+                "backing_basis": row.get::<String, _>("backing_basis"),
+                "redemption_basis": row.get::<String, _>("redemption_basis"),
+                "mint_evidence": row.get::<String, _>("mint_evidence"),
+                "income_allowed": row.get::<bool, _>("income_allowed"),
+                "decimals": row.get::<i32, _>("decimals"),
             })
         })
         .collect();
@@ -1115,6 +1233,15 @@ pub async fn admin_register_asset(
         issuer_authority: required("issuer_authority")?,
         reserve_authority: required("reserve_authority")?,
         rule_version: int_value(&body["rule_version"]).unwrap_or(1),
+        asset_type: text_value(&body["asset_type"]).unwrap_or_else(|| "stablecoin".into()),
+        backing_basis: text_value(&body["backing_basis"]).unwrap_or_else(|| "par".into()),
+        redemption_basis: text_value(&body["redemption_basis"]).unwrap_or_else(|| "par".into()),
+        mint_evidence: text_value(&body["mint_evidence"]).unwrap_or_else(|| "fiat_posting".into()),
+        income_allowed: body["income_allowed"]
+            .as_bool()
+            .or_else(|| body["income_allowed"].as_str().map(|s| s == "true"))
+            .unwrap_or(false),
+        decimals: int_value(&body["decimals"]).unwrap_or(0),
     };
     crate::seed::validate(&asset).map_err(|error| (StatusCode::BAD_REQUEST, error))?;
     let mut conn = state
