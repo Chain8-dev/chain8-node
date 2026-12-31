@@ -596,3 +596,196 @@ fn a_redemption_basis_declared_by_the_rule_sets_the_gross() {
         .unwrap();
     assert_eq!(state.exposure(10), Some((0, 30)));
 }
+
+#[test]
+fn a_type_with_a_quantity_basis_backs_on_supply_times_the_spot_value() {
+    // A commodity backs on quantity at a spot price: required is supply times
+    // the pinned per-unit spot value, the same arithmetic on the declared basis.
+    let keys = Keys::setup().0;
+    let public = keys
+        .0
+        .iter()
+        .map(|(id, key)| (*id, key.verifying_key().clone()))
+        .collect();
+    let rules = BTreeMap::from([(
+        10,
+        Rules {
+            issuer: 1,
+            reserve: 2,
+            par: 5,
+            cap_bps: 100,
+            version: 1,
+            backing: BackingBasis::Quantity,
+            redemption: RedemptionBasis::InKind,
+            evidence: MintEvidence::CustodyAttestation,
+            income_allowed: false,
+            decimals: 6,
+        },
+    )]);
+    let mut state = State::genesis(1, 2, public, rules).unwrap();
+    state
+        .execute(&[
+            keys.sign(10, 2, 1, snapshot(1, 400, vec![])),
+            keys.sign(
+                10,
+                1,
+                1,
+                Action::Admit {
+                    holder: 3,
+                    entity: 3,
+                    residency: 1,
+                    evidence: 3,
+                },
+            ),
+        ])
+        .unwrap();
+    // supply 10 * spot 5 = 50 required, valuation 400 covers.
+    state.execute(&[keys.sign(10, 1, 2, mint(10, 1))]).unwrap();
+    assert_eq!(state.exposure(10), Some((10, 0)));
+    // An in-kind redemption still records a gross liability: 4 units * 5 = 20.
+    state.execute(&[keys.sign(10, 3, 1, redeem(4, 0))]).unwrap();
+    assert_eq!(state.exposure(10), Some((6, 20)));
+    // A valuation below the required backing is accepted as a pinned fact and
+    // refuses the next mint: supply 6 * spot 5 + 20 reserved = 50 required,
+    // value 20 is below it.
+    state
+        .execute(&[keys.sign(10, 2, 2, snapshot(2, 20, vec![(8, 9)]))])
+        .unwrap();
+    reject(
+        &mut state,
+        &[keys.sign(
+            10,
+            1,
+            3,
+            Action::Mint {
+                holder: 3,
+                units: 1,
+                source: 1,
+                reference: 2,
+                snapshot: 2,
+            },
+        )],
+        Error::Backing,
+    );
+    assert_eq!(state.balance(10, 3), Some(6));
+}
+
+#[test]
+fn the_mint_evidence_reference_is_consumed_once_per_type() {
+    // Two assets of different evidence kinds share the funding set: a custody
+    // attestation reference used on a commodity cannot be reused for a second
+    // commodity mint either.
+    let keys = Keys::setup().0;
+    let public = keys
+        .0
+        .iter()
+        .map(|(id, key)| (*id, key.verifying_key().clone()))
+        .collect();
+    let rules = BTreeMap::from([
+        (
+            10,
+            Rules {
+                issuer: 1,
+                reserve: 2,
+                par: 1,
+                cap_bps: 100,
+                version: 1,
+                backing: BackingBasis::Par,
+                redemption: RedemptionBasis::Par,
+                evidence: MintEvidence::FiatPosting,
+                income_allowed: false,
+                decimals: 0,
+            },
+        ),
+        (
+            20,
+            Rules {
+                issuer: 1,
+                reserve: 2,
+                par: 1,
+                cap_bps: 100,
+                version: 1,
+                backing: BackingBasis::Quantity,
+                redemption: RedemptionBasis::InKind,
+                evidence: MintEvidence::CustodyAttestation,
+                income_allowed: false,
+                decimals: 6,
+            },
+        ),
+    ]);
+    let mut state = State::genesis(1, 2, public, rules).unwrap();
+    // Sequences are per actor across assets: the second asset's setup uses the
+    // next issuer and reserve sequences.
+    for (index, asset) in [10, 20].into_iter().enumerate() {
+        let sequence = index as u64 + 1;
+        state
+            .execute(&[
+                keys.sign(asset, 2, sequence, snapshot(1, 100, vec![])),
+                keys.sign(
+                    asset,
+                    1,
+                    sequence,
+                    Action::Admit {
+                        holder: 3,
+                        entity: 3,
+                        residency: 1,
+                        evidence: 3,
+                    },
+                ),
+            ])
+            .unwrap();
+    }
+    let mint_with = |source: u64, reference: u64| Action::Mint {
+        holder: 3,
+        units: 1,
+        source,
+        reference,
+        snapshot: 1,
+    };
+    state
+        .execute(&[
+            keys.sign(10, 1, 3, mint_with(1, 5)),
+            keys.sign(20, 1, 4, mint_with(1, 6)),
+        ])
+        .unwrap();
+    // The evidence reference is consumed once across assets regardless of the
+    // evidence kind: reusing the stablecoin's fiat reference for a commodity
+    // mint is refused.
+    reject(
+        &mut state,
+        &[keys.sign(20, 1, 5, mint_with(1, 5))],
+        Error::Duplicate,
+    );
+}
+
+#[test]
+fn genesis_refuses_an_out_of_range_denomination() {
+    let keys = Keys::setup().0;
+    let public: BTreeMap<u64, _> = keys
+        .0
+        .iter()
+        .map(|(id, key)| (*id, key.verifying_key().clone()))
+        .collect();
+    let rules_with = |decimals: u8| {
+        BTreeMap::from([(
+            10u64,
+            Rules {
+                issuer: 1,
+                reserve: 2,
+                par: 1,
+                cap_bps: 100,
+                version: 1,
+                backing: BackingBasis::Par,
+                redemption: RedemptionBasis::Par,
+                evidence: MintEvidence::FiatPosting,
+                income_allowed: false,
+                decimals,
+            },
+        )])
+    };
+    assert!(State::genesis(1, 2, public.clone(), rules_with(18)).is_ok());
+    assert!(matches!(
+        State::genesis(1, 2, public, rules_with(19)),
+        Err(Error::Invalid)
+    ));
+}

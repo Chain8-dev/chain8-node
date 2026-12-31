@@ -454,4 +454,137 @@ mod tests {
         })
         .is_ok());
     }
+
+    fn profile_json(asset: &str, types: &str) -> String {
+        format!(r#"{{"asset_types":[{types}],"assets":[{asset}]}}"#)
+    }
+
+    /// One asset row matching the stablecoin type row.
+    fn matching_asset() -> &'static str {
+        r#"{"asset_id":1,"code":"CAD8","currency":"CAD","par":1,"fee_cap_bps":100,
+            "issuer_authority":1,"reserve_authority":2,"rule_version":1,
+            "asset_type":"stablecoin","backing_basis":"par","redemption_basis":"par",
+            "mint_evidence":"fiat_posting","decimals":0}"#
+    }
+
+    #[test]
+    fn the_embedded_profile_seeds_every_classified_type() {
+        let profile = profile().expect("embedded profile is valid");
+        assert_eq!(profile.asset_types.len(), 6, "six classified types");
+        let names: Vec<_> = profile
+            .asset_types
+            .iter()
+            .map(|kind| kind.asset_type.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "stablecoin",
+                "tokenised_fund",
+                "tokenised_bond",
+                "tokenised_equity",
+                "commodity",
+                "tokenised_receivable"
+            ]
+        );
+        for kind in &profile.asset_types {
+            validate_type(kind).expect("every seeded type row is valid");
+        }
+        // The stablecoin type keeps the current behaviour: par, at par, fiat
+        // posting, no income, whole units.
+        let stablecoin = profile
+            .asset_types
+            .iter()
+            .find(|kind| kind.asset_type == "stablecoin")
+            .expect("stablecoin type");
+        assert_eq!(stablecoin.backing_basis, "par");
+        assert_eq!(stablecoin.redemption_basis, "par");
+        assert_eq!(stablecoin.mint_evidence, "fiat_posting");
+        assert!(!stablecoin.income_allowed);
+        assert_eq!(stablecoin.decimals, 0);
+    }
+
+    #[test]
+    fn a_type_row_with_an_unknown_basis_is_refused() {
+        for kind in [
+            SeedType {
+                asset_type: "x".into(),
+                backing_basis: "spot".into(),
+                redemption_basis: "par".into(),
+                mint_evidence: "fiat_posting".into(),
+                income_allowed: false,
+                decimals: 0,
+            },
+            SeedType {
+                asset_type: "x".into(),
+                backing_basis: "par".into(),
+                redemption_basis: "at_maturity".into(),
+                mint_evidence: "fiat_posting".into(),
+                income_allowed: false,
+                decimals: 0,
+            },
+            SeedType {
+                asset_type: "x".into(),
+                backing_basis: "par".into(),
+                redemption_basis: "par".into(),
+                mint_evidence: "posting".into(),
+                income_allowed: false,
+                decimals: 0,
+            },
+            SeedType {
+                asset_type: "x".into(),
+                backing_basis: "par".into(),
+                redemption_basis: "par".into(),
+                mint_evidence: "fiat_posting".into(),
+                income_allowed: false,
+                decimals: 19,
+            },
+        ] {
+            assert!(validate_type(&kind).is_err(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_profile_repeats_a_type_row_is_refused() {
+        let kind = r#"{"asset_type":"stablecoin","backing_basis":"par",
+            "redemption_basis":"par","mint_evidence":"fiat_posting","decimals":0}"#;
+        let json = profile_json(matching_asset(), &format!("{kind},{kind}"));
+        assert!(parse(&json).is_err());
+    }
+
+    #[test]
+    fn an_asset_row_must_match_its_type_rule() {
+        let stablecoin = r#"{"asset_type":"stablecoin","backing_basis":"par",
+            "redemption_basis":"par","mint_evidence":"fiat_posting","decimals":0}"#;
+        let ok = profile_json(matching_asset(), stablecoin);
+        assert!(parse(&ok).is_ok(), "a matching rule parses");
+        // The asset row departs from its type: a fund backing basis on a
+        // stablecoin type must not quietly register.
+        let mismatched = r#"{"asset_id":1,"code":"CAD8","currency":"CAD","par":1,"fee_cap_bps":100,
+            "issuer_authority":1,"reserve_authority":2,"rule_version":1,
+            "asset_type":"stablecoin","backing_basis":"nav","redemption_basis":"par",
+            "mint_evidence":"fiat_posting","decimals":0}"#;
+        assert!(
+            parse(&profile_json(mismatched, stablecoin)).is_err(),
+            "an asset rule must match its type row"
+        );
+        // An asset naming a type with no rule row is accepted as given: the
+        // type row is optional in the profile, the rule is what the row says.
+        assert!(parse(&profile_json(matching_asset(), "")).is_ok());
+    }
+
+    #[test]
+    fn an_asset_row_without_the_type_fields_defaults_to_the_stablecoin_rule() {
+        let json = r#"{"assets":[{"asset_id":1,"code":"CAD8","currency":"CAD",
+            "par":1,"fee_cap_bps":100,"issuer_authority":1,"reserve_authority":2,
+            "rule_version":1}]}"#;
+        let profile = parse(json).expect("a legacy asset row still parses");
+        let row = &profile.assets[0];
+        assert_eq!(row.asset_type, "stablecoin");
+        assert_eq!(row.backing_basis, "par");
+        assert_eq!(row.redemption_basis, "par");
+        assert_eq!(row.mint_evidence, "fiat_posting");
+        assert!(!row.income_allowed);
+        assert_eq!(row.decimals, 0);
+    }
 }
